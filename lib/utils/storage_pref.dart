@@ -41,6 +41,7 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/yubagu/filter_config.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flex_seed_scheme/flex_seed_scheme.dart' show FlexSchemeVariant;
 import 'package:flutter/foundation.dart';
@@ -79,6 +80,31 @@ abstract final class Pref {
     LocalCacheKey.blackMids,
     GlobalData().blackMids..remove(mid),
   );
+
+  static Set<int> get yubaguMarkedMids {
+    final raw = _localCache.get(LocalCacheKey.yubaguMarkedMids);
+    if (raw is Set<int>) return raw;
+    if (raw is Iterable) {
+      return {
+        for (final e in raw)
+          if (e is int) e else if (e is num) e.toInt(),
+      };
+    }
+    return <int>{};
+  }
+
+  static set yubaguMarkedMids(Set<int> mids) =>
+      _localCache.put(LocalCacheKey.yubaguMarkedMids, mids);
+
+  static void setYubaguMarkedMid(int mid) {
+    final next = {...yubaguMarkedMids, mid};
+    yubaguMarkedMids = next;
+  }
+
+  static void removeYubaguMarkedMid(int mid) {
+    final next = {...yubaguMarkedMids}..remove(mid);
+    yubaguMarkedMids = next;
+  }
 
   static MemberTabType get memberTab =>
       MemberTabType.values[_setting.get(
@@ -1113,6 +1139,68 @@ abstract final class Pref {
 
   static int get foldDepth =>
       _setting.get(SettingBoxKey.foldDepth, defaultValue: 0);
+
+  static bool get enableYubaguFilter =>
+      _setting.get(SettingBoxKey.enableYubaguFilter, defaultValue: false);
+
+  static YubaguPreset get yubaguPreset {
+    final index = _setting.get(
+      SettingBoxKey.yubaguPreset,
+      defaultValue: YubaguPreset.balanced.index,
+    );
+    if (index is int && index >= 0 && index < YubaguPreset.values.length) {
+      return YubaguPreset.values[index];
+    }
+    return YubaguPreset.balanced;
+  }
+
+  static YubaguHandleMode get yubaguHandleMode {
+    final index = _setting.get(
+      SettingBoxKey.yubaguHandleMode,
+      defaultValue: YubaguHandleMode.hide.index,
+    );
+    if (index is int && index >= 0 && index < YubaguHandleMode.values.length) {
+      return YubaguHandleMode.values[index];
+    }
+    return YubaguHandleMode.hide;
+  }
+
+  static int get yubaguStrength {
+    final value = _setting.get(SettingBoxKey.yubaguStrength, defaultValue: 50);
+    if (value is int) return value.clamp(0, 100);
+    if (value is num) return value.round().clamp(0, 100);
+    return 50;
+  }
+
+  static bool get yubaguCloudSync =>
+      _setting.get(SettingBoxKey.yubaguCloudSync, defaultValue: true);
+
+  static bool get yubaguCloudUpload =>
+      _setting.get(SettingBoxKey.yubaguCloudUpload, defaultValue: false);
+
+  static YubaguModelMirror get yubaguModelMirror {
+    final index = _setting.get(
+      SettingBoxKey.yubaguModelMirror,
+      defaultValue: YubaguModelMirror.ghProxy.index,
+    );
+    if (index is int &&
+        index >= 0 &&
+        index < YubaguModelMirror.values.length) {
+      return YubaguModelMirror.values[index];
+    }
+    return YubaguModelMirror.ghProxy;
+  }
+
+  static YubaguAiMode get yubaguAiMode {
+    final index = _setting.get(
+      SettingBoxKey.yubaguAiMode,
+      defaultValue: YubaguAiMode.defaultMode.index,
+    );
+    if (index is int && index >= 0 && index < YubaguAiMode.values.length) {
+      return YubaguAiMode.values[index].resolved;
+    }
+    return YubaguAiMode.defaultMode;
+  }
 
   static bool get showRefreshFAB =>
       _setting.get(SettingBoxKey.showRefreshFAB, defaultValue: true);

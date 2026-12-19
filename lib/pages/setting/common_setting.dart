@@ -2,6 +2,8 @@ import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/models/common/setting_type.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_filter_runtime.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_model_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 class CommonSetting extends StatefulWidget {
@@ -20,15 +22,46 @@ class CommonSetting extends StatefulWidget {
 
 class _CommonSettingState extends State<CommonSetting> {
   late List<SettingsModel> settings;
+  bool _listening = false;
 
   void _initSettings() {
     settings = widget.settingType.settings;
+  }
+
+  void _syncListeners() {
+    final needListen = widget.settingType == SettingType.replySetting;
+    if (needListen && !_listening) {
+      YubaguModelStore.refreshFromDisk();
+      YubaguFilterRuntime.revision.addListener(_reloadSettings);
+      YubaguModelStore.revision.addListener(_reloadSettings);
+      _listening = true;
+    } else if (!needListen && _listening) {
+      YubaguFilterRuntime.revision.removeListener(_reloadSettings);
+      YubaguModelStore.revision.removeListener(_reloadSettings);
+      _listening = false;
+    }
   }
 
   @override
   void initState() {
     super.initState();
     _initSettings();
+    _syncListeners();
+  }
+
+  @override
+  void dispose() {
+    if (_listening) {
+      YubaguFilterRuntime.revision.removeListener(_reloadSettings);
+      YubaguModelStore.revision.removeListener(_reloadSettings);
+      _listening = false;
+    }
+    super.dispose();
+  }
+
+  void _reloadSettings() {
+    if (!mounted) return;
+    setState(_initSettings);
   }
 
   @override
@@ -36,6 +69,7 @@ class _CommonSettingState extends State<CommonSetting> {
     super.didUpdateWidget(oldWidget);
     if (widget.settingType != oldWidget.settingType) {
       _initSettings();
+      _syncListeners();
     }
   }
 

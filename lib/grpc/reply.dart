@@ -6,6 +6,7 @@ import 'package:PiliPlus/grpc/url.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_grpc_filter.dart';
 import 'package:fixnum/fixnum.dart';
 
 abstract final class ReplyGrpc {
@@ -148,6 +149,8 @@ abstract final class ReplyGrpc {
         });
       }
 
+      await YubaguGrpcFilter.applyMainList(response, oid: oid);
+
       if (response.replies.isEmpty && !response.hasUpTop()) {
         final offset = response.paginationReply.nextOffset;
         if (offset.isNotEmpty && !response.cursor.isEnd) {
@@ -186,16 +189,20 @@ abstract final class ReplyGrpc {
       ),
       DetailListReply.fromBuffer,
     );
-    return res
-      ..dataOrNull?.root.replies.removeWhere(
-        removed == null
-            ? needRemoveGrpc
-            : (i) {
-                final flag = needRemoveGrpc(i);
-                if (flag) removed[i.id] = i;
-                return flag;
-              },
-      );
+    final data = res.dataOrNull;
+    data?.root.replies.removeWhere(
+      removed == null
+          ? needRemoveGrpc
+          : (i) {
+              final flag = needRemoveGrpc(i);
+              if (flag) removed[i.id] = i;
+              return flag;
+            },
+    );
+    if (data != null) {
+      await YubaguGrpcFilter.applyDetailList(data, removed: removed);
+    }
+    return res;
   }
 
   static Future<LoadingState<FoldListResp>> foldList({
@@ -212,7 +219,12 @@ abstract final class ReplyGrpc {
       ),
       FoldListResp.fromBuffer,
     );
-    return res..dataOrNull?.replies.removeWhere(needRemoveGrpc);
+    final data = res.dataOrNull;
+    data?.replies.removeWhere(needRemoveGrpc);
+    if (data != null) {
+      await YubaguGrpcFilter.applyFoldList(data);
+    }
+    return res;
   }
 
   static Future<LoadingState<DialogListReply>> dialogList({
@@ -233,7 +245,12 @@ abstract final class ReplyGrpc {
       ),
       DialogListReply.fromBuffer,
     );
-    return res..dataOrNull?.replies.removeWhere(needRemoveGrpc);
+    final data = res.dataOrNull;
+    data?.replies.removeWhere(needRemoveGrpc);
+    if (data != null) {
+      await YubaguGrpcFilter.applyDialogList(data);
+    }
+    return res;
   }
 
   static Future<LoadingState<SearchItemReply>> searchItem({

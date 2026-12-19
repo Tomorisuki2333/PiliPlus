@@ -59,6 +59,9 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/url_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_cloud.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_filter_runtime.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_reply_adapter.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:collection/collection.dart' show IterableExtension;
 import 'package:fixnum/fixnum.dart';
@@ -249,6 +252,16 @@ class ReplyItemGrpc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!YubaguFilterRuntime.enabled) {
+      return _buildBody(context);
+    }
+    return ValueListenableBuilder<int>(
+      valueListenable: YubaguFilterRuntime.revision,
+      builder: (context, _, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
 
     VoidCallback? onTap, onLongpress;
@@ -383,7 +396,7 @@ class ReplyItemGrpc extends StatelessWidget {
       );
     }
 
-    return Material(
+    final body = Material(
       type: .transparency,
       child: InkWell(
         onTap: onTap,
@@ -392,6 +405,15 @@ class ReplyItemGrpc extends StatelessWidget {
         child: child,
       ),
     );
+
+    if (YubaguFilterRuntime.isFolded(replyItem.id.toInt())) {
+      return _YubaguFoldGate(
+        header: header,
+        divider: divider,
+        child: body,
+      );
+    }
+    return body;
   }
 
   void _toUserPage() => Get.toNamed('/member?mid=${replyItem.mid}');
@@ -705,6 +727,7 @@ class ReplyItemGrpc extends StatelessWidget {
       ),
     );
 
+    final folded = YubaguFilterRuntime.isFolded(childReply.id.toInt());
     return InkWell(
       borderRadius: borderRadius,
       onTap: () => replyReply?.call(replyItem, childReply.id.toInt()),
@@ -712,7 +735,35 @@ class ReplyItemGrpc extends StatelessWidget {
       onSecondaryTap: PlatformUtils.isMobile ? null : showMore,
       child: Padding(
         padding: padding,
-        child: TextEllipsis.rich(
+        child: folded
+            ? _YubaguFoldGate(
+                compact: true,
+                child: TextEllipsis.rich(
+                  style: TextStyle(
+                    height: 1.6,
+                    fontSize: 14,
+                    color: colorScheme.onSurface.withValues(alpha: 0.85),
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: childReply.member.name,
+                        style: TextStyle(color: colorScheme.primary),
+                      ),
+                      const TextSpan(text: ': '),
+                      _buildMessage(
+                        context,
+                        colorScheme,
+                        childReply.content,
+                        childReply.replyControl,
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : TextEllipsis.rich(
           style: TextStyle(
             height: 1.6,
             fontSize: 14,
@@ -1309,6 +1360,112 @@ class ReplyItemGrpc extends StatelessWidget {
             leading: const Icon(CustomIcons.shield_reply, size: 19),
             title: Text('检查评论', style: style),
           ),
+        if (YubaguFilterRuntime.enabled)
+          ListTile(
+            onTap: () async {
+              Get.back();
+              final mid = item.mid.toInt();
+              final marked = await YubaguCloud.isMarked(mid);
+              if (marked) {
+                await YubaguCloud.unmark(mid);
+                YubaguFilterRuntime.unmarkFolded(item.id.toInt());
+                YubaguFilterRuntime.reload();
+                SmartDialog.showToast('已取消AI标记');
+              } else {
+                const adapter = YubaguReplyAdapter();
+                await YubaguCloud.mark(
+                  mid: mid,
+                  authorName: adapter.authorNameOf(item),
+                  sampleMessage: adapter.messageOf(item),
+                );
+                YubaguFilterRuntime.reload();
+                if (YubaguFilterRuntime.hideMode) {
+                  onDelete?.call();
+                } else {
+                  YubaguFilterRuntime.markFolded([item.id.toInt()]);
+                }
+                SmartDialog.showToast('已标记为AI用户');
+              }
+            },
+            minLeadingWidth: 0,
+            leading: Icon(
+              YubaguCloud.effectiveBlockedMids().contains(item.mid.toInt())
+                  ? Icons.person_outline
+                  : Icons.smart_toy_outlined,
+              size: 19,
+            ),
+            title: Text(
+              YubaguCloud.effectiveBlockedMids().contains(item.mid.toInt())
+                  ? '取消AI标记'
+                  : '标记为AI用户',
+              style: style,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _YubaguFoldGate extends StatefulWidget {
+  const _YubaguFoldGate({
+    required this.child,
+    this.header,
+    this.divider,
+    this.compact = false,
+  });
+
+  final Widget child;
+  final Widget? header;
+  final Widget? divider;
+  final bool compact;
+
+  @override
+  State<_YubaguFoldGate> createState() => _YubaguFoldGateState();
+}
+
+class _YubaguFoldGateState extends State<_YubaguFoldGate> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_expanded) return widget.child;
+    final colorScheme = ColorScheme.of(context);
+    final placeholder = Text(
+      '已折叠疑似AI评论',
+      style: TextStyle(
+        height: 1.75,
+        fontSize: widget.compact ? 13 : 14,
+        color: colorScheme.outline,
+      ),
+    );
+    final expandBtn = TextButton(
+      style: _replyTextButtonStyle,
+      onPressed: () => setState(() => _expanded = true),
+      child: const Text('展开'),
+    );
+
+    if (widget.compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [placeholder, expandBtn],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const .fromLTRB(12, 8, 12, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (widget.header != null) widget.header!,
+              placeholder,
+              expandBtn,
+            ],
+          ),
+        ),
+        ?widget.divider,
       ],
     );
   }

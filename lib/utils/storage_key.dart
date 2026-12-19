@@ -258,7 +258,15 @@ abstract final class SettingBoxKey {
       liveCdnUrl = 'liveCdnUrl',
       saveReply = 'saveReply',
       appFont = 'appFont',
-      foldDepth = 'foldDepth';
+      foldDepth = 'foldDepth',
+      enableYubaguFilter = 'enableYubaguFilter',
+      yubaguPreset = 'yubaguPreset',
+      yubaguHandleMode = 'yubaguHandleMode',
+      yubaguAiMode = 'yubaguAiMode',
+      yubaguStrength = 'yubaguStrength',
+      yubaguModelMirror = 'yubaguModelMirror',
+      yubaguCloudSync = 'yubaguCloudSync',
+      yubaguCloudUpload = 'yubaguCloudUpload';
 }
 
 abstract final class LocalCacheKey {
@@ -266,7 +274,8 @@ abstract final class LocalCacheKey {
       blackMids = 'blackMids',
       danmakuFilterRules = 'danmakuFilterRules',
       mixinKey = 'mixinKey',
-      timeStamp = 'timeStamp';
+      timeStamp = 'timeStamp',
+      yubaguMarkedMids = 'yubaguMarkedMids';
 }
 
 abstract final class VideoBoxKey {

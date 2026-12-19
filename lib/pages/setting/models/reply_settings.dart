@@ -9,6 +9,10 @@ import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/yubagu/filter_config.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_cloud.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_filter_runtime.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_model_store.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -96,6 +100,160 @@ List<SettingsModel> get replySettings => [
       ReplyGrpc.enableFilter = value.pattern.isNotEmpty;
     },
   ),
+  SwitchModel(
+    title: '过滤AI评论',
+    subtitle: '按句式、排版和账号特征过滤，检测方式可在下方选择',
+    leading: const Icon(Icons.filter_alt_outlined),
+    setKey: SettingBoxKey.enableYubaguFilter,
+    defaultVal: false,
+    onChanged: (_) => YubaguFilterRuntime.reload(),
+  ),
+  if (Pref.enableYubaguFilter)
+    PopupModel(
+      title: 'AI评论检测方式',
+      leading: const Icon(Icons.psychology_outlined),
+      value: () => Pref.yubaguAiMode,
+      items: YubaguAiMode.available,
+      onSelected: (value, setState) => GStorage.setting
+          .put(SettingBoxKey.yubaguAiMode, value.index)
+          .whenComplete(() async {
+            YubaguFilterRuntime.reload();
+            setState();
+            if (value == YubaguAiMode.downloadedModel) {
+              YubaguModelStore.refreshFromDisk();
+              if (!YubaguModelStore.isReady) {
+                SmartDialog.showToast('使用内置模型前需要先下载模型和运行库');
+              }
+              await YubaguModelStore.ensureDownloaded(onProgress: setState);
+              setState();
+            }
+          }),
+    ),
+  if (Pref.enableYubaguFilter && Pref.yubaguAiMode == YubaguAiMode.rulesOnly)
+    PopupModel(
+      title: 'AI评论过滤强度',
+      leading: const Icon(Icons.tune),
+      value: () => Pref.yubaguPreset,
+      items: YubaguPreset.values,
+      onSelected: (value, setState) => GStorage.setting
+          .put(SettingBoxKey.yubaguPreset, value.index)
+          .whenComplete(() {
+            YubaguFilterRuntime.reload();
+            setState();
+          }),
+    ),
+  if (Pref.enableYubaguFilter &&
+      Pref.yubaguAiMode == YubaguAiMode.downloadedModel)
+    NormalModel(
+      title: 'AI评论拦截阈值',
+      getSubtitle: () => '当前 ${Pref.yubaguStrength}%，阈值越低拦截越严格',
+      leading: const Icon(Icons.tune),
+      onTap: (context, setState) async {
+        final value = await showDialog<double>(
+          context: context,
+          builder: (context) => SliderDialog(
+            title: const Text('AI评论拦截阈值'),
+            value: Pref.yubaguStrength.toDouble(),
+            min: 0,
+            max: 100,
+            divisions: 100,
+            suffix: '%',
+            precise: 0,
+          ),
+        );
+        if (value == null) return;
+        await GStorage.setting.put(SettingBoxKey.yubaguStrength, value.round());
+        YubaguFilterRuntime.reload();
+        setState();
+      },
+    ),
+  if (Pref.enableYubaguFilter &&
+      Pref.yubaguAiMode != YubaguAiMode.companionApp)
+    PopupModel(
+      title: 'AI评论处理方式',
+      leading: const Icon(Icons.visibility_off_outlined),
+      value: () => Pref.yubaguHandleMode,
+      items: YubaguHandleMode.values,
+      onSelected: (value, setState) => GStorage.setting
+          .put(SettingBoxKey.yubaguHandleMode, value.index)
+          .whenComplete(() {
+            YubaguFilterRuntime.reload();
+            setState();
+          }),
+    ),
+  if (Pref.enableYubaguFilter &&
+      Pref.yubaguAiMode == YubaguAiMode.downloadedModel)
+    PopupModel(
+      title: '模型下载镜像',
+      leading: const Icon(Icons.cloud_download_outlined),
+      value: () => Pref.yubaguModelMirror,
+      items: YubaguModelMirror.values,
+      onSelected: (value, setState) => GStorage.setting
+          .put(SettingBoxKey.yubaguModelMirror, value.index)
+          .whenComplete(setState),
+    ),
+  if (Pref.enableYubaguFilter &&
+      Pref.yubaguAiMode == YubaguAiMode.downloadedModel)
+    NormalModel(
+      title: '内置模型和运行库',
+      getSubtitle: () => YubaguModelStore.statusText,
+      leading: const Icon(Icons.download_outlined),
+      onTap: (context, setState) async {
+        YubaguModelStore.refreshFromDisk();
+        if (!YubaguModelStore.isReady) {
+          SmartDialog.showToast('使用内置模型前需要先下载模型和运行库');
+        }
+        setState();
+        await YubaguModelStore.ensureDownloaded(onProgress: setState);
+        setState();
+      },
+    ),
+  if (Pref.enableYubaguFilter &&
+      Pref.yubaguAiMode != YubaguAiMode.companionApp)
+    SwitchModel(
+      title: '同步共享屏蔽名单',
+      subtitle: '从服务器同步审核通过的共同屏蔽名单',
+      leading: const Icon(Icons.cloud_sync_outlined),
+      setKey: SettingBoxKey.yubaguCloudSync,
+      defaultVal: true,
+      onChanged: (_) async {
+        await YubaguCloud.syncAndFlush();
+        YubaguFilterRuntime.reload();
+      },
+    ),
+  if (Pref.enableYubaguFilter &&
+      Pref.yubaguAiMode != YubaguAiMode.companionApp)
+    SwitchModel(
+      title: '上报我标记的用户',
+      subtitle: '标记后上传 UID、昵称和评论，待审核后进入共同屏蔽名单',
+      leading: const Icon(Icons.cloud_upload_outlined),
+      setKey: SettingBoxKey.yubaguCloudUpload,
+      defaultVal: false,
+      onChanged: (_) => YubaguCloud.syncAndFlush(),
+    ),
+  if (Pref.enableYubaguFilter &&
+      Pref.yubaguAiMode != YubaguAiMode.companionApp)
+    NormalModel(
+      title: '已标记 AI 用户',
+      getSubtitle: () =>
+          '本机 ${Pref.yubaguMarkedMids.length} 人，共享 ${YubaguCloud.sharedOnlyUids().length} 人',
+      leading: const Icon(Icons.person_off_outlined),
+      onTap: (context, setState) =>
+          Get.toNamed('/yubaguMarkedPage')?.whenComplete(setState),
+    ),
+  if (Pref.enableYubaguFilter &&
+      Pref.yubaguAiMode != YubaguAiMode.companionApp)
+    NormalModel(
+      title: '立即同步共享名单',
+      subtitle: '使用与独立应用相同的同步接口',
+      leading: const Icon(Icons.sync),
+      onTap: (context, setState) async {
+        await YubaguCloud.syncPublicList();
+        YubaguFilterRuntime.reload();
+        setState();
+        SmartDialog.showToast('共享名单已同步');
+      },
+    ),
   NormalModel(
     title: '线程式评论折叠阈值',
     getSubtitle: () => '当前：「${Pref.foldDepth}」，0为不折叠',

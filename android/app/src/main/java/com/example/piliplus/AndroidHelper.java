@@ -27,12 +27,15 @@ import android.graphics.drawable.Icon;
 import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Rational;
 import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
 import com.github.dart_lang.jni_flutter.JniFlutterPlugin;
@@ -40,7 +43,15 @@ import com.github.dart_lang.jni_flutter.JniFlutterPlugin;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class AndroidHelper {
     public static final boolean isFoldable;
@@ -340,6 +351,133 @@ public final class AndroidHelper {
 
     public static String manufacturer() {
         return Build.MANUFACTURER;
+    }
+
+    private static final Uri[] YUBAGU_AI_URIS = new Uri[] {
+            Uri.parse("content://io.github.tomorisuki2333.blockerai.ai"),
+            Uri.parse("content://io.github.yubagublocker.ai"),
+    };
+    private static final String YUBAGU_AI_GET_SETTINGS = "get_settings";
+    private static final String YUBAGU_AI_STATUS = "status";
+    private static final String YUBAGU_AI_SCORE_BATCH = "score_batch";
+    private static final String YUBAGU_AI_MARK = "mark_ai_user";
+    private static final String YUBAGU_AI_UNMARK = "unmark_ai_user";
+    private static final String YUBAGU_AI_OPT_OUT = "opt_out_shared_user";
+    private static final String YUBAGU_AI_KEY_INPUTS = "inputs";
+    private static final String YUBAGU_AI_KEY_PROBS = "probs";
+    private static final String YUBAGU_AI_KEY_READY = "ready";
+    private static final long YUBAGU_AI_COLD_TIMEOUT_MS = 5000L;
+    private static final long YUBAGU_AI_STEADY_TIMEOUT_MS = 1000L;
+    private static final long YUBAGU_AI_BACKOFF_MS = 12_000L;
+    private static final ExecutorService YUBAGU_AI_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "YubaguAiIpc");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static final AtomicBoolean YUBAGU_AI_WARMED = new AtomicBoolean(false);
+    private static final AtomicLong YUBAGU_AI_BACKOFF_UNTIL_MS = new AtomicLong(0L);
+
+    @Nullable
+    public static Bundle yubaguAiSettings() {
+        Bundle result = callYubaguAi(YUBAGU_AI_GET_SETTINGS, null, YUBAGU_AI_COLD_TIMEOUT_MS);
+        if (result == null || !result.getBoolean(YUBAGU_AI_KEY_READY, false)) {
+            return null;
+        }
+        return result;
+    }
+
+    @Nullable
+    public static Bundle yubaguAiMark(long mid, @Nullable String authorName, @Nullable String sampleMessage) {
+        Bundle extras = new Bundle();
+        extras.putLong("mid", mid);
+        extras.putString("author_name", authorName == null ? "" : authorName);
+        extras.putString("sample_message", sampleMessage == null ? "" : sampleMessage);
+        return callYubaguAi(YUBAGU_AI_MARK, extras, YUBAGU_AI_COLD_TIMEOUT_MS);
+    }
+
+    @Nullable
+    public static Bundle yubaguAiUnmark(long mid) {
+        Bundle extras = new Bundle();
+        extras.putLong("mid", mid);
+        return callYubaguAi(YUBAGU_AI_UNMARK, extras, YUBAGU_AI_COLD_TIMEOUT_MS);
+    }
+
+    @Nullable
+    public static Bundle yubaguAiOptOut(long mid) {
+        Bundle extras = new Bundle();
+        extras.putLong("mid", mid);
+        return callYubaguAi(YUBAGU_AI_OPT_OUT, extras, YUBAGU_AI_COLD_TIMEOUT_MS);
+    }
+
+    public static boolean yubaguAiStatus() {
+        if (SystemClock.elapsedRealtime() < YUBAGU_AI_BACKOFF_UNTIL_MS.get()) {
+            return false;
+        }
+        Bundle result = callYubaguAi(YUBAGU_AI_STATUS, null, yubaguAiTimeoutMs());
+        boolean ready = result != null && result.getBoolean(YUBAGU_AI_KEY_READY, false);
+        if (ready) {
+            YUBAGU_AI_WARMED.set(true);
+            YUBAGU_AI_BACKOFF_UNTIL_MS.set(0L);
+        } else {
+            YUBAGU_AI_BACKOFF_UNTIL_MS.set(SystemClock.elapsedRealtime() + YUBAGU_AI_BACKOFF_MS);
+        }
+        return ready;
+    }
+
+    @Nullable
+    public static float[] yubaguAiScoreBatch(@Nullable List<String> inputs) {
+        if (inputs == null || inputs.isEmpty()) {
+            return new float[0];
+        }
+        if (SystemClock.elapsedRealtime() < YUBAGU_AI_BACKOFF_UNTIL_MS.get()) {
+            return null;
+        }
+        Bundle extras = new Bundle();
+        extras.putStringArrayList(YUBAGU_AI_KEY_INPUTS, new ArrayList<>(inputs));
+        Bundle result = callYubaguAi(YUBAGU_AI_SCORE_BATCH, extras, yubaguAiTimeoutMs());
+        if (result == null || !result.getBoolean(YUBAGU_AI_KEY_READY, false)) {
+            YUBAGU_AI_BACKOFF_UNTIL_MS.set(SystemClock.elapsedRealtime() + YUBAGU_AI_BACKOFF_MS);
+            return null;
+        }
+        float[] probs = result.getFloatArray(YUBAGU_AI_KEY_PROBS);
+        if (probs == null || probs.length != inputs.size()) {
+            YUBAGU_AI_BACKOFF_UNTIL_MS.set(SystemClock.elapsedRealtime() + YUBAGU_AI_BACKOFF_MS);
+            return null;
+        }
+        YUBAGU_AI_WARMED.set(true);
+        YUBAGU_AI_BACKOFF_UNTIL_MS.set(0L);
+        return probs;
+    }
+
+    private static long yubaguAiTimeoutMs() {
+        return YUBAGU_AI_WARMED.get() ? YUBAGU_AI_STEADY_TIMEOUT_MS : YUBAGU_AI_COLD_TIMEOUT_MS;
+    }
+
+    @Nullable
+    private static Bundle callYubaguAi(@NonNull String method, @Nullable Bundle extras, long timeoutMs) {
+        Future<Bundle> future = YUBAGU_AI_EXECUTOR.submit((Callable<Bundle>) () -> {
+            RuntimeException lastError = null;
+            for (Uri uri : YUBAGU_AI_URIS) {
+                try {
+                    Bundle result = getContext().getContentResolver().call(uri, method, null, extras);
+                    if (result != null) {
+                        return result;
+                    }
+                } catch (RuntimeException e) {
+                    lastError = e;
+                }
+            }
+            if (lastError != null) {
+                throw lastError;
+            }
+            return null;
+        });
+        try {
+            return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (Throwable ignored) {
+            future.cancel(true);
+            return null;
+        }
     }
 
     public static boolean isChromeOS() {

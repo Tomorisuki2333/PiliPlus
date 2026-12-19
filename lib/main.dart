@@ -34,6 +34,8 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_cloud.dart';
+import 'package:PiliPlus/utils/yubagu/yubagu_filter_runtime.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
 import 'package:dynamic_color/dynamic_color.dart' show DynamicColorPlugin;
@@ -137,6 +139,8 @@ void main() async {
   Request();
   Request.setCookie();
   RequestUtils.syncHistoryStatus();
+  YubaguCloud.onChanged = YubaguFilterRuntime.reload;
+  YubaguCloud.start();
 
   SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
 

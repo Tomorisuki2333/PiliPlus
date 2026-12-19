@@ -120,7 +120,11 @@ class _SettingPageState extends State<SettingPage> {
               : switch (_type) {
                   .webdavSetting => const WebDavSettingPage(showAppBar: false),
                   .about => const AboutPage(showAppBar: false),
-                  _ => CommonSetting(settingType: _type, showAppBar: false),
+                  _ => CommonSetting(
+                    key: ValueKey(_type),
+                    settingType: _type,
+                    showAppBar: false,
+                  ),
                 },
         ),
       ),

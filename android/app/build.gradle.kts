@@ -35,7 +35,15 @@ android {
         versionName = flutter.versionName
     }
 
-    packagingOptions.jniLibs.useLegacyPackaging = true
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += listOf(
+                "**/libonnxruntime.so",
+                "**/libonnxruntime4j_jni.so",
+            )
+        }
+    }
 
     val keyProperties = Properties().also {
         val properties = rootProject.file("key.properties")
@@ -99,4 +107,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }

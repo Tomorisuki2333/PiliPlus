@@ -20,6 +20,12 @@
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
     </queries>
+    <queries>
+        <package android:name="io.github.yubagublocker" />
+        <provider android:authorities="io.github.yubagublocker.ai" />
+        <package android:name="io.github.tomorisuki2333.blockerai" />
+        <provider android:authorities="io.github.tomorisuki2333.blockerai.ai" />
+    </queries>
 
     <queries>
         <!-- If your app checks for http support -->
